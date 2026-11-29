@@ -148,7 +148,8 @@ launcher=1       # 0 = no launch screen: sync and start the game at once
 After the launcher finishes checking your saves, **hold L and press R** to
 upload the console's changed saves. The launcher checks Steam again before it
 uploads. If a save changed on Steam in the meantime, that slot stays untouched.
-Restart the launcher to compare the two copies. The shortcut works with
+Later uploads in the same session also check for changes on Steam. Restart the
+launcher to compare the two copies. The shortcut works with
 `auto_upload=0` and requires Steam Cloud to be enabled.
 
 ### The in-game panel

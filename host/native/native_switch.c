@@ -491,6 +491,7 @@ static char g_sync_last[160];
  * on the SD can be left by an earlier run (one that never played, say), and
  * after "Play anyway" this run compared nothing. */
 static int g_pulled;
+static int g_launcher_uploaded; /* recheck Steam on later uploads this session */
 
 /* Every line goes to the stage log; with a screen up, the lines native_steamcm.c
  * writes as it gets through the connection also move the steps along. */
@@ -652,7 +653,7 @@ static int steam_sync_do(int push) {
     cfg.prompt = g_sync_prompt;
     cfg.timeout_ms = 15000;
     cfg.keep_pull_marker = push == 2;
-    cfg.recheck_cloud = push && g_ln_on;
+    cfg.recheck_cloud = push && g_launcher_uploaded;
     g_sync_last[0] = 0;
     isaac_steamsync_set_log(sync_log, NULL);
     isaac_steamcm_set_log(sync_log, NULL);
@@ -740,6 +741,7 @@ static void *sync_thread(void *p) {
 
 static void *launcher_upload_thread(void *p) {
     (void)p;
+    g_launcher_uploaded = 1;
     g_push_done[0] = 0;
     int rc = steam_sync_do(2);
     pthread_mutex_lock(&g_ln_lock);
