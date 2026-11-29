@@ -82,6 +82,10 @@ The buttons drawn on screen are the Switch ones (`switch_glyphs=1`), using
 the Switch art that ships inside the PC game. The controls drawing on the
 first room's floor shows the in-run layout.
 
+After you press **A** to play, the launcher shows a loading animation while
+it prepares the game files and mods. A loading indicator stays visible while
+the game's graphics start.
+
 ## Game Options
 
 Press **X** on the launcher. Use the D-pad to select or change a setting,

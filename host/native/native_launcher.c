@@ -633,10 +633,6 @@ static void draw_play_bar(const isaac_launcher_view *v) {
         rrect(bx, by, bw, bh, 3, 0x3a414b, 255);
         cross(bx + 34, by + bh / 2, 20, C_TEXT2);
         text(bx + 62, by + 39, "NO GAME FILES", 18, BOLD, C_TEXT2);
-    } else if (v->phase == ISAAC_LAUNCHER_LAUNCHING) {
-        rrect_grad(bx, by, bw, bh, 3, 0x4e7a17, 0x3d6114, 0, 255);
-        spinner(bx + 36, by + bh / 2, 11, v->t, C_TEXT);
-        text(bx + 62, by + 39, "LAUNCHING", 22, BOLD, C_TEXT);
     } else if (ready) {
         float pulse = 0.5f + 0.5f * sinf(v->t * 3.2f);
         rrect(bx - 4, by - 4, bw + 8, bh + 8, 6, 0xffffff, (int)(40 + 50 * pulse));
@@ -1367,6 +1363,14 @@ void isaac_launcher_draw(uint32_t *pixels, int stride, const isaac_launcher_view
     g_stride = stride;
     g_cw = W;
     g_ch = H;
+    if (v->phase == ISAAC_LAUNCHER_LAUNCHING) {
+        rect(0, 0, W, H, 0x10161e, 166);
+        rrect(440, 292, 400, 136, 8, C_PAGE_TOP, 245);
+        spinner(W / 2, 332, 15, v->t, C_ACCENT);
+        const char *message = "Loading Isaac";
+        text((W - text_w(message, 25, BOLD, 0)) / 2, 392, message, 25, BOLD, C_TEXT);
+        return;
+    }
 #ifndef ISAAC_NO_STEAM
     if (v->workshop) {
         draw_workshop(v->workshop, v->t);

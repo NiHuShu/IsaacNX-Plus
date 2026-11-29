@@ -113,6 +113,8 @@ static int states(const char *dir) {
     base(&v);
     v.phase = ISAAC_LAUNCHER_LAUNCHING;
     bad |= save(dir, "nosteam-3-launching", &v);
+    v.t += 0.4f;
+    bad |= save(dir, "nosteam-3-launching-next-frame", &v);
     isaac_options_menu options = {0};
     isaac_options_defaults(&options);
     base(&v);
@@ -200,6 +202,8 @@ int main(int argc, char **argv) {
     ok_through(&v, 5);
     memcpy(v.slot, slots, sizeof slots);
     bad |= save(argv[2], "6-launching", &v);
+    v.t += 0.4f;
+    bad |= save(argv[2], "6-launching-next-frame", &v);
 
     /* the sign-in dialog over a page with no account, and the page behind it */
     static const char url[] = "https://s.team/q/1/1234567890123456789";
