@@ -124,6 +124,23 @@ uint32_t isaac_native_game_tick(void) {
     return tick;
 }
 
+/* Repentance+ 1.9.7.19 input mode. The manager's mode 2 is an active
+ * game (also checked by Game:IsPaused at 0x704207). The pause screen is
+ * Game+0x23a7c, used by the pause-screen handler at 0x701875. The other
+ * fields select the in-run menu handlers in the same input dispatcher.
+ * The temporary simulation pauses in Game:IsPaused are intentionally
+ * excluded, since they do not route the controller to a menu. */
+int isaac_native_gameplay_input(void) {
+    if (!recomp_mem_base) return 0;
+    uint32_t game = isaac_r32(0x00c994f8u);
+    uint32_t manager = isaac_r32(0x00c9a094u);
+    if (!game || game > ISAAC_GUEST_LIMIT_VA - 0x25965u ||
+        !manager || manager > ISAAC_GUEST_LIMIT_VA - 12u) return 0;
+    return isaac_r32(manager + 8) == 2 &&
+           !isaac_r32(game + 0x23a7cu) && !isaac_r32(game + 0x1d520u) &&
+           !isaac_r32(game + 0x1b83cu) && !isaac_r8(game + 0x25964u);
+}
+
 unsigned isaac_native_input_delivered(void) { return g_delivered; }
 size_t isaac_native_input_pending(void) { return g_count - g_next; }
 
