@@ -146,6 +146,7 @@ static struct { int held, play, r_down, restarted; uint64_t since, start_until; 
  * is missing; edit it to change them (key=0 or key=1). */
 static int g_switch_glyphs = 1;   /* Switch button glyphs (native_glyphs.c)  */
 static int g_a_accepts = 1;       /* menus by label: A accepts, B goes back */
+static int g_l3_click = 1;        /* the game's default Item Descriptions shortcut */
 static int g_skip_reflections;   /* experimental: skip rendering during the water reflection pass */
 static int g_frame_skip = 1;      /* in play: 0 every frame, 1 when late, 2 always (ISAAC_RENDER_GATE) */
 static int g_render_thread = 1;   /* GL on its own core (native_glq.c, ISAAC_NATIVE_GLQ) */
@@ -174,6 +175,10 @@ static const char SETTINGS_DEFAULT[] =
     "# (the bottom button, B, accepts). In play the buttons always shoot by\n"
     "# position.\n"
     "a_accepts=1\n"
+    "\n"
+    "# Forward left-stick clicks to the game (the Item Descriptions shortcut).\n"
+    "# 0 ignores L3 clicks, but still uses the stick for movement.\n"
+    "l3_click=1\n"
     "\n"
     "# The game updates 30 times a second and draws a second frame between\n"
     "# two updates. Where that does not fit in the time (heavy rooms, the\n"
@@ -244,6 +249,7 @@ static void load_settings(void) {
         k[strcspn(k, " \t")] = 0;
         if (!strcmp(k, "switch_glyphs")) g_switch_glyphs = atoi(v) != 0;
         else if (!strcmp(k, "a_accepts")) g_a_accepts = atoi(v) != 0;
+        else if (!strcmp(k, "l3_click")) g_l3_click = atoi(v) != 0;
         else if (!strcmp(k, "frame_skip")) g_frame_skip = atoi(v);
         else if (!strcmp(k, "skip_reflections")) g_skip_reflections = atoi(v) != 0;
         else if (!strcmp(k, "render_thread")) g_render_thread = atoi(v) != 0;
@@ -307,7 +313,7 @@ int isaac_native_pad_state(int slot, uint8_t *out) {
     if (b & HidNpadButton_Left) w |= 0x0004;
     if (b & HidNpadButton_Right) w |= 0x0008;
     if (b & HidNpadButton_Minus) w |= 0x0020;     /* BACK */
-    if (b & HidNpadButton_StickL) w |= 0x0040;
+    if (g_l3_click && (b & HidNpadButton_StickL)) w |= 0x0040;
     if (b & HidNpadButton_StickR) w |= 0x0080;
     if (b & HidNpadButton_L) w |= 0x0100;
     if (b & HidNpadButton_R) w |= 0x0200;

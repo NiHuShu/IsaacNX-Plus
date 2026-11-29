@@ -78,6 +78,12 @@ controller layout applies. Two things differ from an Xbox pad:
 Mod Config Menu (opened with a click of the right stick) counts as a menu
 although the run keeps going under it: A accepts and B goes back.
 
+Clicking the left stick (**L3**) toggles the game's built-in Item Descriptions
+by default. If you click it accidentally when moving, add `l3_click=0` to
+`sdmc:/switch/isaac-recomp/settings.ini` and restart. The stick still moves
+Isaac. The click is disabled for any action or mod that uses L3, and you can
+still change Item Descriptions from the game's Options menu.
+
 The buttons drawn on screen are the Switch ones (`switch_glyphs=1`), using
 the Switch art that ships inside the PC game. The controls drawing on the
 first room's floor shows the in-run layout.
