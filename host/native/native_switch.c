@@ -378,9 +378,8 @@ void isaac_native_stage(const char *fmt, ...) {
  * (native_launcher.c) on a libnx framebuffer: the Steam Cloud pull runs on a
  * thread while the screen shows each step and save file, a conflict is asked
  * there, and the game starts only when the player presses A on Play.
- * the launcher finishes Cloud work before starting the game. The push
- * after the game draws nothing: the game's EGL context
- * still owns the window then, and the stage log keeps what came of it. */
+ * The game still owns the window during the upload on exit, so the stage
+ * log records the outcome. */
 static pthread_mutex_t g_ln_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_ln_cond = PTHREAD_COND_INITIALIZER;
 static isaac_launcher_view g_ln;    /* under g_ln_lock */
