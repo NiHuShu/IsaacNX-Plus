@@ -266,6 +266,9 @@ Once signed in it behaves like this:
   die?"), or close it with HOME → Close Software, which lets it quit
   normally and upload before the console ends it (it has 15 seconds for
   that);
+- After the launcher finishes comparing saves, **hold L and press R** to
+  upload changes from the Switch. The launcher shows the result. This shortcut
+  also works when uploading on exit is turned off.
 - in the game, **hold − and press +** for the Steam Cloud panel: **A** uploads
   the saves that changed right now and says whether it worked (a missing
   connection shows as "Upload failed" with the reason), **X** turns the upload
@@ -275,7 +278,7 @@ Once signed in it behaves like this:
 
 `settings.ini` has `steam_sync=1` (0 turns it off), `sync_prompt=1` (0 makes
 the newest copy win without asking), `auto_upload=1` (0: nothing is uploaded
-when the game closes, only from the panel) and `launcher=1` (0 starts the game
+when the game closes, only when you ask) and `launcher=1` (0 starts the game
 straight away, with no screen, and then only a token copied from a PC signs in).
 
 [STEAM-CLOUD.md](STEAM-CLOUD.md) has the sign-in details, the rules, what was

@@ -139,9 +139,17 @@ involved in a conflict, is kept under `saves/save_backups/steam-<date>/`.
 ```
 steam_sync=1     # 0 turns the sync off completely
 sync_prompt=1    # 1 asks on screen; 0 = the newest copy wins silently
-auto_upload=1    # 0 = no push when the game closes (the panel still uploads)
+auto_upload=1    # 0 = no push when the game closes (manual uploads still work)
 launcher=1       # 0 = no launch screen: sync and start the game at once
 ```
+
+### Upload from the launcher
+
+After the launcher finishes checking your saves, **hold L and press R** to
+upload the console's changed saves. The launcher checks Steam again before it
+uploads. If a save changed on Steam in the meantime, that slot stays untouched.
+Restart the launcher to compare the two copies. The shortcut works with
+`auto_upload=0` and requires Steam Cloud to be enabled.
 
 ### The in-game panel
 

@@ -507,6 +507,15 @@ int isaac_steamsync_push_with(const isaac_steamsync_cfg *cfg, const isaac_steam_
         return -1;
     }
     state_read(cfg);
+    isaac_cloud_file files[32];
+    size_t count = 0;
+    if (cfg->recheck_cloud) {
+        char err[160] = "";
+        if (!t->enumerate || t->enumerate(t->state, APPID, files, 32, &count, err, sizeof err) != 0) {
+            say("steam sync: cannot check Steam before uploading: %s", err);
+            return -1;
+        }
+    }
     int uploaded = 0, failed = 0;
     for (int slot = 0; slot < ISAAC_STEAMSYNC_SLOTS; ++slot) {
         char path[512], local_sha[41] = "";
@@ -515,6 +524,25 @@ int isaac_steamsync_push_with(const isaac_steamsync_cfg *cfg, const isaac_steam_
         if (file_digest(path, local_sha, &mtime) != 0) continue;
         int local_changed = strcmp(g_state[slot].local_sha, local_sha) != 0;
         if (!local_changed && !g_state[slot].pending) continue;
+        if (cfg->recheck_cloud) {
+            const isaac_cloud_file *cloud = find_cloud(files, count, SLOTS[slot].cloud);
+            const char *cloud_sha = cloud ? cloud->sha_hex : "-";
+            if (!strcmp(cloud_sha, local_sha)) {
+                snprintf(g_state[slot].local_sha, sizeof g_state[slot].local_sha, "%s", local_sha);
+                snprintf(g_state[slot].cloud_sha, sizeof g_state[slot].cloud_sha, "%s", local_sha);
+                g_state[slot].cloud_ts = cloud->timestamp;
+                g_state[slot].pending = 0;
+                slot_status(slot, ISAAC_SYNC_SLOT_SAME);
+                continue;
+            }
+            if (strcmp(cloud_sha, g_state[slot].cloud_sha)) {
+                say("steam sync: %s changed on Steam. Restart the launcher to compare saves",
+                    SLOTS[slot].local);
+                slot_status(slot, ISAAC_SYNC_SLOT_FAILED);
+                ++failed;
+                continue;
+            }
+        }
         size_t len = 0;
         if (read_file(path, g_raw, sizeof g_raw, &len) != 0) {
             say("steam sync: %s: cannot read the save", SLOTS[slot].cloud);
@@ -533,6 +561,7 @@ int isaac_steamsync_push_with(const isaac_steamsync_cfg *cfg, const isaac_steam_
         g_state[slot].cloud_ts = ts;
         g_state[slot].pending = 0;
         ++uploaded;
+        if (cfg->recheck_cloud) slot_status(slot, ISAAC_SYNC_SLOT_SAME);
         say("steam sync: %s: uploaded %zu bytes", SLOTS[slot].cloud, len);
     }
     state_write(cfg);

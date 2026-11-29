@@ -582,7 +582,7 @@ int main(int argc, char **argv)
     g_cloud_dir = argv[2];
     int64_t now = strtoll(argv[3], NULL, 10);
     int push = !strcmp(argv[4], "push");
-    int check_owned = 0;
+    int check_owned = 0, recheck_cloud = 0;
     for (int i = 5; i < argc; ++i) {
         if (!strncmp(argv[i], "--prompt=", 9)) g_prompt_answer = !strcmp(argv[i] + 9, "cloud");
         else if (!strncmp(argv[i], "--fail-download=", 16)) g_fail_name = argv[i] + 16;
@@ -590,6 +590,7 @@ int main(int argc, char **argv)
         else if (!strncmp(argv[i], "--owns-fail-at=", 15)) { g_owns_fail_at = atoi(argv[i] + 15); check_owned = 1; }
         else if (!strcmp(argv[i], "--check-owned")) check_owned = 1;
         else if (!strcmp(argv[i], "--keep-marker")) g_keep_marker = 1;
+        else if (!strcmp(argv[i], "--recheck-cloud")) recheck_cloud = 1;
     }
 
     isaac_steam_transport t;
@@ -605,6 +606,7 @@ int main(int argc, char **argv)
     cfg.save_dir = save_dir;
     cfg.prompt = g_prompt_answer >= 0;
     cfg.keep_pull_marker = g_keep_marker;
+    cfg.recheck_cloud = recheck_cloud;
     isaac_steamsync_set_log(on_log, NULL);
     isaac_steamsync_set_slot_fn(on_slot, NULL);
     if (cfg.prompt) isaac_steamsync_set_ask(on_ask, NULL);
@@ -808,6 +810,29 @@ def sync_engine_tests(run: Runner) -> None:
               slots(out) == {s: UPLOAD if s == 2 else EMPTY for s in range(6)}, str(slots(out)))
     out, rc = f.run_sync("push", t0 + 20)
     run.check("push: console-only save reaches Steam", rc == 0 and f.cloud_file(2).read_bytes() == b"only on switch")
+
+    f = SyncFixture(exe, BUILD / "sync-manual", run)
+    f.put(f.cloud_file(0), b"old steam save", t0)
+    f.put(f.cloud_file(1), b"same save", t0)
+    out, rc = f.run_sync("pull", t0 + 10)
+    run.check("launcher upload: comparison loads existing saves", rc == 0)
+    f.put(f.local(0), b"new console save", t0 + 20)
+    f.put(f.local(1), b"matched elsewhere", t0 + 20)
+    f.put(f.local(2), b"console-only", t0 + 20)
+    f.put(f.cloud_file(0), b"new steam save", t0 + 30)
+    f.put(f.cloud_file(1), b"matched elsewhere", t0 + 30)
+    out, rc = f.run_sync("push", t0 + 40, "--keep-marker", "--recheck-cloud")
+    run.check("launcher upload: preserves saves changed on Steam after the pull",
+              rc != 0 and slots(out).get(0) == FAILED and "changed on Steam" in out
+              and f.cloud_file(0).read_bytes() == b"new steam save"
+              and f.local(0).read_bytes() == b"new console save")
+    run.check("launcher upload: uploads other slots, skips matching contents and keeps the marker",
+              f.cloud_file(2).read_bytes() == b"console-only" and "1 uploaded, 1 failed" in out
+              and f.cloud_file(1).stat().st_mtime == t0 + 30
+              and (f.saves / "steam-sync-pull.txt").exists())
+    out, rc = f.run_sync("push", t0 + 50, "--keep-marker", "--recheck-cloud")
+    run.check("launcher upload: retry leaves the conflict alone, skips uploaded saves",
+              rc != 0 and "0 uploaded, 1 failed" in out)
 
     # 11. ownership: what Steam says decides the sync, and only the game itself stops it
     f = SyncFixture(exe, BUILD / "sync-own", run)

@@ -162,7 +162,7 @@ static int g_zoom_new;            /* settings.ini had no zoom line: first start 
 #define AUTO_UPLOAD_TEXT \
     "# Upload the saves to Steam Cloud when the game closes. In the game,\n" \
     "# hold - and press + for the Steam Cloud panel: it uploads at once (A)\n" \
-    "# and turns this on or off (X).\n" \
+    "# and turns this on or off (X). L + R uploads from the launcher.\n" \
     "auto_upload=1\n"
 static const char SETTINGS_DEFAULT[] =
     "# IsaacNX+ settings. 1 = on, 0 = off.\n"
@@ -405,6 +405,9 @@ static void ln_reset(int phase) {
     for (int i = 0; i < ISAAC_STEAMSYNC_SLOTS; ++i) g_ln.slot[i] = ISAAC_LAUNCHER_SLOT_PENDING;
     if (phase == ISAAC_LAUNCHER_SIGNED_OUT) g_ln.step[ISAAC_LAUNCHER_STEP_TOKEN] = ISAAC_STEP_SKIP;
     g_ln.error[0] = 0;
+#ifndef ISAAC_NO_STEAM
+    g_ln.upload_state = ISAAC_PANEL_READY;
+#endif
     g_ln.conflict = 0;
     pthread_mutex_unlock(&g_ln_lock);
 }
@@ -523,7 +526,8 @@ static void sync_log(void *user, const char *line) {
         ln_step(ISAAC_LAUNCHER_STEP_OWNED, ISAAC_STEP_RUN, NULL);
     } else if (sscanf(s, "cloud: %d file", &n) == 1) {
         ln_step(ISAAC_LAUNCHER_STEP_COMPARE, ISAAC_STEP_RUN, "%d file%s in the cloud", n, n == 1 ? "" : "s");
-    } else if (strncmp(s, "downloaded ", 11) && strncmp(s, "uploaded ", 9) && !strstr(s, ": downloaded ")) {
+    } else if (strncmp(s, "downloaded ", 11) && strncmp(s, "uploaded ", 9) &&
+               !strstr(s, ": downloaded ") && !strstr(s, ": uploaded ") && !done) {
         snprintf(g_sync_last, sizeof g_sync_last, "%s", s);
     }
 }
@@ -648,6 +652,7 @@ static int steam_sync_do(int push) {
     cfg.prompt = g_sync_prompt;
     cfg.timeout_ms = 15000;
     cfg.keep_pull_marker = push == 2;
+    cfg.recheck_cloud = push && g_ln_on;
     g_sync_last[0] = 0;
     isaac_steamsync_set_log(sync_log, NULL);
     isaac_steamcm_set_log(sync_log, NULL);
@@ -676,10 +681,12 @@ static int steam_sync_do(int push) {
         for (int i = 0; i < ISAAC_LAUNCHER_STEPS; ++i)
             if (g_ln.step[i] == ISAAC_STEP_RUN) g_ln.step[i] = ISAAC_STEP_FAIL;
         pthread_mutex_unlock(&g_ln_lock);
-        if (!push && isaac_steamcm_token_refused()) {
+        if (isaac_steamcm_token_refused()) {
             g_ln_token_bad = 1;
             ln_error("Steam no longer accepts this console's sign-in: it was removed or has expired. "
                      "Press Minus to sign in again. Your saves stay on this console.");
+        } else if (push) {
+            ln_error("%s.", g_sync_last[0] ? g_sync_last : "The upload could not finish");
         } else {
             ln_error("%s. Your saves stay on this console and nothing is uploaded at exit.",
                      g_sync_last[0] ? g_sync_last : "The sync could not finish");
@@ -731,8 +738,26 @@ static void *sync_thread(void *p) {
     return NULL;
 }
 
-/* The network has one user at a time: the pull, the sign-in or the sign-out
- * runs on this thread, and g_ln_busy keeps the others from starting. */
+static void *launcher_upload_thread(void *p) {
+    (void)p;
+    g_push_done[0] = 0;
+    int rc = steam_sync_do(2);
+    pthread_mutex_lock(&g_ln_lock);
+    g_ln.upload_state = rc == 0 ? ISAAC_PANEL_DONE : ISAAC_PANEL_FAILED;
+    int uploaded = 0, failed = 0;
+    if (sscanf(g_push_done, "push done, %d uploaded, %d failed", &uploaded, &failed) == 2 &&
+        (uploaded || failed)) {
+        snprintf(g_ln.activity, sizeof g_ln.activity, "%d uploaded, %d failed", uploaded, failed);
+    } else {
+        snprintf(g_ln.activity, sizeof g_ln.activity, "%s",
+                 rc == 0 ? "Steam Cloud already has these saves" : "Steam Cloud upload failed");
+    }
+    g_ln_busy = 0;
+    pthread_mutex_unlock(&g_ln_lock);
+    return NULL;
+}
+
+/* The launcher reserves the network for one worker at a time. */
 static int worker_start(pthread_t *t, void *(*fn)(void *)) {
     pthread_attr_t attr;
     pthread_attr_init(&attr);
@@ -1290,6 +1315,8 @@ static int launcher_run(void) {
         g_ln.account_action = !idle ? ISAAC_ACCOUNT_NONE
                               : g_ln_has_token && !g_ln_token_bad ? ISAAC_ACCOUNT_SIGN_OUT
                               : ISAAC_ACCOUNT_SIGN_IN;
+        const u64 upload_combo = HidNpadButton_L | HidNpadButton_R;
+        g_ln.can_upload = idle && g_steam_sync && g_pulled && g_ln_has_token && !g_ln_token_bad;
         g_ln.workshop_available = idle;
         g_ln.options_available = idle;
         if (g_ln_start_pull && !g_ln_busy && choice < 0) {
@@ -1347,6 +1374,22 @@ static int launcher_run(void) {
                 if (action == WORKSHOP_SIGNIN) signin_open(&thread, &joinable);
             }
             pthread_mutex_lock(&g_ln_lock);
+        } else if (g_ln.can_upload && (down & upload_combo) &&
+                   (padGetButtons(&g_pad) & upload_combo) == upload_combo) {
+            g_ln.upload_state = ISAAC_PANEL_BUSY;
+            g_ln.can_upload = 0;
+            g_ln.options_available = g_ln.workshop_available = 0;
+            g_ln.account_action = ISAAC_ACCOUNT_NONE;
+            g_ln.error[0] = 0;
+            snprintf(g_ln.activity, sizeof g_ln.activity, "Checking Steam Cloud");
+            pthread_mutex_unlock(&g_ln_lock);
+            if (joinable) pthread_join(thread, NULL);
+            joinable = worker_start(&thread, launcher_upload_thread) == 0;
+            pthread_mutex_lock(&g_ln_lock);
+            if (!joinable) {
+                g_ln.upload_state = ISAAC_PANEL_FAILED;
+                snprintf(g_ln.error, sizeof g_ln.error, "The save upload could not be started.");
+            }
         } else if ((down & HidNpadButton_Y) && idle) {
             pthread_mutex_unlock(&g_ln_lock);
             if (joinable) { pthread_join(thread, NULL); joinable = 0; }
@@ -1363,7 +1406,7 @@ static int launcher_run(void) {
         } else if (down & HidNpadButton_B) {
             choice = 0;
         } else if ((down & HidNpadButton_A) && g_ln.phase != ISAAC_LAUNCHER_SYNCING &&
-                   g_ln.files != ISAAC_FILES_BAD) {
+                   g_ln.upload_state != ISAAC_PANEL_BUSY && g_ln.files != ISAAC_FILES_BAD) {
             choice = 1;
             g_ln.phase = ISAAC_LAUNCHER_LAUNCHING;
         } else if ((down & HidNpadButton_ZR) && g_ln.phase == ISAAC_LAUNCHER_FAILED && !g_ln_busy) {
