@@ -91,7 +91,6 @@ void isaac_native_frame_hook(unsigned n) {
         if (!g_exit_tick) g_exit_tick = armGetSystemTick();
         isaac_native_request_quit();
     }
-    if (g_pad_ready) padUpdate(&g_pad);
 }
 
 /* Milliseconds since HOME -> Close, 0 when it was not used. */
@@ -99,20 +98,13 @@ static unsigned since_exit_request(void) {
     return g_exit_tick ? (unsigned)(armTicksToNs(armGetSystemTick() - g_exit_tick) / 1000000u) : 0;
 }
 
-/* Menus or play: the game's tick only advances in an unpaused run (measured:
- * it holds still while paused and reads 0 in the menus). Mod Config Menu
- * draws over a running game, so it is asked for separately
- * (native_lua_state.c). */
+/* Mod Config Menu draws over a running game and owns the buttons while
+ * visible (native_lua_state.c). */
 uint32_t isaac_native_game_tick(void);
+int isaac_native_gameplay_input(void);
 int isaac_native_input_key(const char *name, int down);
 int isaac_native_mod_menu_open(void);
 static uint64_t now_ms(void) { return armTicksToNs(armGetSystemTick()) / 1000000u; }
-static int in_play(uint32_t tick, uint64_t now) {
-    static uint32_t last;
-    static uint64_t moved;
-    if (tick != last) { last = tick; moved = now; }
-    return tick && now - moved < 250;
-}
 
 /* Face buttons. In play they keep their place, since they shoot in four
  * directions (bottom shoots down like Xbox A); in the menus they go by label,
@@ -283,11 +275,18 @@ static int panel_pad(u64 b, int play, uint64_t now);
 #endif
 
 int isaac_native_pad_state(int slot, uint8_t *out) {
-    if (slot != 0 || !g_pad_ready || !padIsConnected(&g_pad)) return 0;
+    if (slot != 0 || !g_pad_ready) return 0;
+    padUpdate(&g_pad);
+    if (!padIsConnected(&g_pad)) {
+        memset(g_face, 0, sizeof g_face);
+        return 0;
+    }
     u64 b = padGetButtons(&g_pad);
+    for (int i = 0; i < 4; ++i)
+        if (!(b & FACE[i].sw)) g_face[i] = 0;
     uint64_t now = now_ms();
     uint32_t tick = isaac_native_game_tick();
-    int play = in_play(tick, now), mcm = isaac_native_mod_menu_open();
+    int play = isaac_native_gameplay_input(), mcm = isaac_native_mod_menu_open();
     if (mcm) play = 0;
     uint16_t w = 0;
 #ifndef ISAAC_NO_STEAM
@@ -312,7 +311,7 @@ int isaac_native_pad_state(int slot, uint8_t *out) {
     if (b & HidNpadButton_L) w |= 0x0100;
     if (b & HidNpadButton_R) w |= 0x0200;
     for (int i = 0; i < 4; ++i) {
-        if (!(b & FACE[i].sw)) { g_face[i] = 0; continue; }
+        if (!(b & FACE[i].sw)) continue;
         if (!g_face[i])
             g_face[i] = mcm ? (g_a_accepts ? FACE[i].mcm_label : FACE[i].mcm_place)
                       : play || !g_a_accepts ? FACE[i].play : FACE[i].menu;

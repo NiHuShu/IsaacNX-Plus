@@ -5,8 +5,8 @@
  * a new one when the mods reload.
  *
  * isaac_native_mod_menu_open says whether Mod Config Menu is on screen. MCM
- * does not pause the game: the tick keeps advancing under it, so the Switch
- * pad would read the face buttons by position as in play, and the right
+ * draws inside an active run, where the Switch pad would otherwise read
+ * the face buttons by position. The right
  * button (Xbox B) would go back where the player means to accept
  * (native_switch.c). Raw reads only: no metamethod and no mod code runs.
  *
