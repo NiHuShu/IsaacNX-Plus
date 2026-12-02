@@ -378,9 +378,8 @@ void isaac_native_stage(const char *fmt, ...) {
  * (native_launcher.c) on a libnx framebuffer: the Steam Cloud pull runs on a
  * thread while the screen shows each step and save file, a conflict is asked
  * there, and the game starts only when the player presses A on Play.
- * framebufferClose hands the window back, which is why this runs before
- * run_game(). The push after the game draws nothing: the game's EGL context
- * still owns the window then, and the stage log keeps what came of it. */
+ * The game still owns the window during the upload on exit, so the stage
+ * log records the outcome. */
 static pthread_mutex_t g_ln_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_ln_cond = PTHREAD_COND_INITIALIZER;
 static isaac_launcher_view g_ln;    /* under g_ln_lock */
@@ -1186,11 +1185,62 @@ static int game_options_input(isaac_options_menu *menu, uint64_t down) {
     return 1;
 }
 
+/* Keep the launcher's framebuffer until EGL needs the same default window.
+ * The main thread draws and releases it. The game or its render thread
+ * requests the handoff, then waits until the software buffers are gone. */
+static Framebuffer g_launch_fb;
+static pthread_mutex_t g_loading_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_loading_cond = PTHREAD_COND_INITIALIZER;
+static int g_loading, g_loading_handoff;
+
+int isaac_native_loading_handoff(void) {
+    pthread_mutex_lock(&g_loading_lock);
+    int was_loading = g_loading;
+    g_loading_handoff = 1;
+    while (g_loading) pthread_cond_wait(&g_loading_cond, &g_loading_lock);
+    pthread_mutex_unlock(&g_loading_lock);
+    return was_loading;
+}
+
+static void launcher_close(void) {
+    framebufferClose(&g_launch_fb);
+    isaac_launcher_release();
+    plExit();
+}
+
+static void loading_run(void) {
+    uint64_t start = armGetSystemTick();
+    isaac_launcher_view view = { .phase = ISAAC_LAUNCHER_LAUNCHING };
+    for (;;) {
+        pthread_mutex_lock(&g_loading_lock);
+        int handoff = g_loading_handoff;
+        pthread_mutex_unlock(&g_loading_lock);
+        if (handoff) break;
+        if (!appletMainLoop()) {
+            if (!g_exit_tick) g_exit_tick = armGetSystemTick();
+            isaac_native_request_quit();
+            break;
+        }
+        view.t = armTicksToNs(armGetSystemTick() - start) / 1e9f;
+        u32 stride;
+        uint32_t *px = framebufferBegin(&g_launch_fb, &stride);
+        isaac_launcher_draw(px, (int)(stride / 4), &view);
+        framebufferEnd(&g_launch_fb);
+        /* This display has no input or progress to sample at 60 Hz. */
+        svcSleepThread(66000000);
+    }
+    launcher_close();
+    pthread_mutex_lock(&g_loading_lock);
+    g_loading = 0;
+    pthread_cond_broadcast(&g_loading_cond);
+    pthread_mutex_unlock(&g_loading_lock);
+}
+
 /* The screen until the player decides: 1 Play, 0 left (B or HOME), -1 the
  * screen could not be set up (nothing ran: the caller syncs without it). */
 static int launcher_run(void) {
     PlFontData font;
-    Framebuffer fb;
+    Framebuffer *fb = &g_launch_fb;
     if (R_FAILED(plInitialize(PlServiceType_User))) {
         stage("launcher: pl:u unavailable");
         return -1;
@@ -1201,14 +1251,17 @@ static int launcher_run(void) {
         plExit();
         return -1;
     }
-    if (R_FAILED(framebufferCreate(&fb, nwindowGetDefault(), ISAAC_LAUNCHER_W, ISAAC_LAUNCHER_H,
+    if (R_FAILED(framebufferCreate(fb, nwindowGetDefault(), ISAAC_LAUNCHER_W, ISAAC_LAUNCHER_H,
                                    PIXEL_FORMAT_RGBA_8888, 2))) {
         stage("launcher: framebufferCreate failed");
         isaac_launcher_release();
         plExit();
         return -1;
     }
-    framebufferMakeLinear(&fb);
+    if (R_FAILED(framebufferMakeLinear(fb))) {
+        launcher_close();
+        return -1;
+    }
     isaac_launcher_load_art("romfs:/launcher", ROOT "/ui");
     isaac_options_menu options;
     int options_open = 0, about_open = 0;
@@ -1248,9 +1301,9 @@ static int launcher_run(void) {
         view.options = choice < 0 && options_open ? &options : NULL;
         view.about_open = choice < 0 && about_open;
         u32 stride;
-        uint32_t *px = framebufferBegin(&fb, &stride);
+        uint32_t *px = framebufferBegin(fb, &stride);
         isaac_launcher_draw(px, (int)(stride / 4), &view);
-        framebufferEnd(&fb);
+        framebufferEnd(fb);
         if (choice >= 0) ++last_frames;
     }
 #else
@@ -1392,9 +1445,9 @@ static int launcher_run(void) {
         view.about_open = choice < 0 && about_open;
         pthread_mutex_unlock(&g_ln_lock);
         u32 stride;
-        uint32_t *px = framebufferBegin(&fb, &stride);
+        uint32_t *px = framebufferBegin(fb, &stride);
         isaac_launcher_draw(px, (int)(stride / 4), &view);
-        framebufferEnd(&fb);
+        framebufferEnd(fb);
         if (choice >= 0) ++last_frames;   /* Launching / Exiting stays up a moment */
     }
     if (workshop_open) workshop_browser_close();
@@ -1403,9 +1456,8 @@ static int launcher_run(void) {
     if (joinable) pthread_join(thread, NULL);
     g_ln_on = 0;
 #endif
-    framebufferClose(&fb);
-    isaac_launcher_release();
-    plExit();
+    if (choice == 1) g_loading = 1;
+    else launcher_close();
     stage("launcher: %s", choice ? "play" : "exit without playing");
     return choice;
 }
@@ -1530,6 +1582,7 @@ static void *game_thread(void *p) {
     game_args *a = p;
     isaac_native_prof_game_thread();
     a->rc = isaac_native_main(a->argc, a->argv);
+    isaac_native_loading_handoff();  /* also releases the launcher if EGL was never reached */
     isaac_native_gl_release_thread();
     return NULL;
 }
@@ -1542,7 +1595,16 @@ static int run_game(void) {
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, 8u << 20);
     pthread_t t;
-    if (pthread_create(&t, &attr, game_thread, &a) != 0) return -1;
+    int rc = pthread_create(&t, &attr, game_thread, &a);
+    pthread_attr_destroy(&attr);
+    if (rc != 0) {
+        if (g_loading) {
+            launcher_close();
+            g_loading = 0;
+        }
+        return -1;
+    }
+    if (g_loading) loading_run();
     pthread_join(t, NULL);
     return a.rc;
 }

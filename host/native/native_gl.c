@@ -479,6 +479,9 @@ static int open_context(void) {
         return 0;
     }
 #ifdef __SWITCH__
+    /* The software loading screen owns this same window until this point. */
+    int isaac_native_loading_handoff(void);
+    int show_loading = isaac_native_loading_handoff();
     /* The game draws a 960x540 window; the compositor scales the layer. */
     NWindow *win = nwindowGetDefault();
     nwindowSetDimensions(win, SURFACE_W, SURFACE_H);
@@ -500,6 +503,22 @@ static int open_context(void) {
     const char *vs = getenv("ISAAC_NATIVE_VSYNC");
     int interval = isaac_native_bench_on() && !(vs && *vs == '1') ? 0 : 1;
     eglSwapInterval(g_dpy, interval);
+    if (show_loading) {
+        /* Show a loading frame while the game initializes graphics. This is
+         * before any guest GL command has been issued in the new context. */
+        glClearColor(0.063f, 0.086f, 0.118f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_SCISSOR_TEST);
+        for (int i = 0; i < 8; ++i) {
+            glScissor(SURFACE_W / 2 - 92 + i * 24, SURFACE_H / 2 - 4, 16, 8);
+            glClearColor(0.16f + i * 0.04f, 0.32f + i * 0.05f, 0.54f + i * 0.05f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        glDisable(GL_SCISSOR_TEST);
+        glScissor(0, 0, SURFACE_W, SURFACE_H);
+        glClearColor(0, 0, 0, 0);
+        eglSwapBuffers(g_dpy, g_surf);
+    }
     vb_start();
     const char *vp = getenv("ISAAC_NATIVE_VBLANK_PACE");
     g_slot_paced = interval == 1 && g_vb_on && !(vp && *vp == '0');
