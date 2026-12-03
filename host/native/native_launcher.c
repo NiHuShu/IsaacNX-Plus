@@ -629,6 +629,10 @@ static void draw_files_notice(const isaac_launcher_view *v) {
 static void draw_play_bar(const isaac_launcher_view *v) {
     const float bx = 40, by = BAR_TOP + 14, bw = 236, bh = 60;
     int ready = v->phase != ISAAC_LAUNCHER_SYNCING;
+#ifndef ISAAC_NO_STEAM
+    int uploading = v->upload_state == ISAAC_PANEL_BUSY;
+    ready = ready && !uploading;
+#endif
     if (v->files == ISAAC_FILES_BAD) {
         rrect(bx, by, bw, bh, 3, 0x3a414b, 255);
         cross(bx + 34, by + bh / 2, 20, C_TEXT2);
@@ -646,7 +650,11 @@ static void draw_play_bar(const isaac_launcher_view *v) {
     } else {
         rrect(bx, by, bw, bh, 3, 0x3a414b, 255);
         spinner(bx + 36, by + bh / 2, 11, v->t, C_TEXT2);
+#ifndef ISAAC_NO_STEAM
+        text(bx + 62, by + 39, uploading ? "UPLOADING" : "SYNCING", 22, BOLD, C_TEXT2);
+#else
         text(bx + 62, by + 39, "SYNCING", 22, BOLD, C_TEXT2);
+#endif
     }
 
     int x = 312, y1 = BAR_TOP + 34, y2 = BAR_TOP + 62;
@@ -664,6 +672,9 @@ static void draw_play_bar(const isaac_launcher_view *v) {
     case ISAAC_LAUNCHER_SIGNED_OUT: st = "Not signed in"; sc = C_DIM; break;
     default: st = "Up to date"; sc = C_OK;
     }
+    if (uploading) { st = "Uploading saves"; sc = C_ACCENT; }
+    else if (v->upload_state == ISAAC_PANEL_FAILED) { st = "Upload failed"; sc = C_BAD; }
+    else if (v->upload_state == ISAAC_PANEL_DONE) { st = "Upload complete"; sc = C_OK; }
     cloud_icon(x - 2, y2 - 19, 24, sc, 255);
     text(x + 28, y2, st, 18, REG, C_TEXT);
 
@@ -738,7 +749,7 @@ static void draw_steps(const isaac_launcher_view *v) {
     }
     if (v->error[0] && v->phase != ISAAC_LAUNCHER_SYNCING && v->phase != ISAAC_LAUNCHER_LAUNCHING) {
         int ey = y + 70 + row * 23 - 8;
-        uint32_t ec = v->phase == ISAAC_LAUNCHER_FAILED ? C_BAD
+        uint32_t ec = v->phase == ISAAC_LAUNCHER_FAILED || v->upload_state == ISAAC_PANEL_FAILED ? C_BAD
                     : v->phase == ISAAC_LAUNCHER_DONE ? C_WARN : C_DIM;
         rect(x + 20, ey, 3, 34, ec, 255);
         paragraph(x + 32, ey + 13, w - 60, v->error, 13, 17, C_TEXT2, 2);
@@ -803,7 +814,11 @@ static void draw_footer(const isaac_launcher_view *v) {
         { "Y", "Workshop", v->workshop_available },
 #endif
         { "A", v->phase == ISAAC_LAUNCHER_FAILED ? "Play anyway" : "Play",
-          v->files != ISAAC_FILES_BAD && v->phase != ISAAC_LAUNCHER_SYNCING && v->phase != ISAAC_LAUNCHER_LAUNCHING },
+          v->files != ISAAC_FILES_BAD && v->phase != ISAAC_LAUNCHER_SYNCING && v->phase != ISAAC_LAUNCHER_LAUNCHING
+#ifndef ISAAC_NO_STEAM
+          && v->upload_state != ISAAC_PANEL_BUSY
+#endif
+        },
     };
     for (size_t i = 0; i < sizeof hints / sizeof hints[0]; ++i) {
         if (!hints[i].on) continue;
@@ -815,6 +830,8 @@ static void draw_footer(const isaac_launcher_view *v) {
         x -= 28;
     }
 #ifndef ISAAC_NO_STEAM
+    if (v->can_upload && v->upload_state != ISAAC_PANEL_BUSY)
+        x = controller_hint(x, cy, "L", "R", "Upload saves");
     if (v->phase == ISAAC_LAUNCHER_FAILED && v->account_action != ISAAC_ACCOUNT_NONE)
         x = dialog_hint(x, cy, "ZR", "Retry sync");
 #endif

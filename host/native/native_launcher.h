@@ -95,6 +95,7 @@ typedef struct {
 #ifndef ISAAC_NO_STEAM
     const workshop_view *workshop;
     int workshop_available;
+    int can_upload, upload_state;      /* launcher shortcut and ISAAC_PANEL_* state */
 #endif
     float t;                            /* seconds, for the animations */
 } isaac_launcher_view;
